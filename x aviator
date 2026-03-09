@@ -1,0 +1,217 @@
+import streamlit as st
+import numpy as np
+import random
+import sqlite3
+
+# -------------------------
+# DATABASE
+# -------------------------
+
+def init_db():
+    conn = sqlite3.connect("aviator.db")
+    cur = conn.cursor()
+
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS rounds(value REAL)"
+    )
+
+    conn.commit()
+    return conn
+
+def insert_round(conn,value):
+
+    cur = conn.cursor()
+
+    cur.execute(
+        "INSERT INTO rounds VALUES(?)",(value,)
+    )
+
+    conn.commit()
+
+
+# -------------------------
+# AI ENGINE
+# -------------------------
+
+class AviatorAI:
+
+    def __init__(self):
+        self.history = []
+        self.bias = 1.0
+
+    def update(self,value):
+
+        self.history.append(value)
+
+        if len(self.history) > 500:
+            self.history.pop(0)
+
+    def volatility(self):
+
+        if len(self.history) < 10:
+            return 0
+
+        return float(np.std(self.history[-10:]))
+
+    def spike_rate(self):
+
+        if len(self.history) < 20:
+            return 0
+
+        spikes = [x for x in self.history if x > 10]
+
+        return len(spikes) / len(self.history)
+
+    def low_crash_rate(self):
+
+        lows = [x for x in self.history if x < 1.5]
+
+        if not self.history:
+            return 0
+
+        return len(lows) / len(self.history)
+
+    def zone(self):
+
+        vol = self.volatility()
+
+        if vol > 5:
+            return "High Chaos"
+
+        if self.low_crash_rate() > 0.6:
+            return "Low Crash Storm"
+
+        if self.spike_rate() > 0.12:
+            return "Spike Window"
+
+        return "Normal"
+
+    def predict_range(self):
+
+        zone = self.zone()
+
+        if zone == "High Chaos":
+            return (1,20)
+
+        if zone == "Spike Window":
+            return (5,50)
+
+        if zone == "Low Crash Storm":
+            return (1,2)
+
+        return (1.5,6)
+
+    def predict_value(self):
+
+        low,high = self.predict_range()
+
+        return round(random.uniform(low,high),2)
+
+
+# -------------------------
+# STRATEGY ENGINE
+# -------------------------
+
+class StrategyEngine:
+
+    def __init__(self):
+
+        self.balance = 100
+        self.base_bet = 1
+        self.bet = self.base_bet
+
+    def martingale(self, crash):
+
+        target = 2
+
+        if crash >= target:
+
+            self.balance += self.bet
+            self.bet = self.base_bet
+
+            return "WIN"
+
+        else:
+
+            self.balance -= self.bet
+            self.bet *= 2
+
+            return "LOSS"
+
+
+# -------------------------
+# ANALYTICS
+# -------------------------
+
+def average(history):
+
+    if not history:
+        return 0
+
+    return float(np.mean(history))
+
+def max_spike(history):
+
+    if not history:
+        return 0
+
+    return max(history)
+
+def volatility(history):
+
+    if len(history) < 5:
+        return 0
+
+    return float(np.std(history))
+
+
+# -------------------------
+# STREAMLIT APP
+# -------------------------
+
+conn = init_db()
+
+ai = AviatorAI()
+
+strategy = StrategyEngine()
+
+st.title("Aviator AI Pro X Dashboard")
+
+st.sidebar.header("Enter Game Data")
+
+value = st.sidebar.number_input("Last Crash Multiplier",min_value=1.0)
+
+if st.sidebar.button("Add Round"):
+
+    ai.update(value)
+
+    insert_round(conn,value)
+
+    result = strategy.martingale(value)
+
+    st.sidebar.success(result)
+
+    st.sidebar.write("Balance:",strategy.balance)
+
+
+st.subheader("AI Analysis")
+
+st.write("Zone:",ai.zone())
+
+st.write("Prediction Range:",ai.predict_range())
+
+st.write("Predicted Value:",ai.predict_value())
+
+
+st.subheader("Statistics")
+
+st.write("Average:",average(ai.history))
+
+st.write("Volatility:",volatility(ai.history))
+
+st.write("Max Spike:",max_spike(ai.history))
+
+
+st.subheader("History Chart")
+
+st.line_chart(ai.history)
